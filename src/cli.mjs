@@ -1,3 +1,4 @@
+import {generate} from './profiles.mjs';
 import fs from 'node:fs';
 import { transaction } from './recovery.mjs';
 import os from 'node:os';
@@ -96,6 +97,10 @@ export async function run(argv, io = {}) {
 
   let args;
   try {
+    if (argv[0] === '--profile' && argv.length === 3) {
+      stdout(JSON.stringify(generate(argv[1],path.resolve(cwd,argv[2])))+'\n');
+      return 0;
+    }
     args = parseArgs(argv);
   } catch (err) {
     stderr(`sync-harnesses: ${err.message}\n`);
