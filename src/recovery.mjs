@@ -21,7 +21,18 @@ function entry({target, current, next}) {
     row.trailing = current?.match(/\n*$/)[0] ?? '';
     row.blocks = target.markers.map(({start,end}) => {
       const markers = {start,end};
-      return {start,end, prior:block(current ?? '',markers), expected:hash(block(next.content,markers))};
+      const prior = block(current ?? '',markers);
+      if (prior) {
+        let offset = current.indexOf(start, current.indexOf(start) + prior.length);
+        while (offset >= 0) {
+          const extra = block(current.slice(offset), markers);
+          const from = offset >= 2 && current.slice(offset - 2,offset) === '\n\n' ? offset - 2 : offset;
+          row.duplicates ??= [];
+          row.duplicates.push({from, text:current.slice(from,offset + extra.length)});
+          offset = current.indexOf(start,offset + extra.length);
+        }
+      }
+      return {start,end, prior, expected:hash(block(next.content,markers))};
     });
   } else {
     const key = target.kind === 'mcp-opencode' ? 'mcp' : 'mcpServers';
@@ -40,6 +51,7 @@ function revert(row, current) {
   if (hash(current) === row.before) return current;
   if (current === null) throw new Error('Missing target');
   if (row.blocks) {
+    if (row.duplicates && hash(current) !== row.after) throw new Error('Duplicate positions changed');
     let result = current;
     for (const item of [...row.blocks].reverse()) {
       const now = block(result,item);
@@ -53,7 +65,11 @@ function revert(row, current) {
       }
       result = left + (item.prior ?? '') + right;
     }
+    for (const {from,text} of row.duplicates?.sort((a,b) => a.from - b.from) ?? []) {
+      result = result.slice(0,from) + text + result.slice(from);
+    }
     if (hash(current) === row.after) result = result.replace(/\n*$/,row.trailing);
+    if (row.duplicates && hash(result) !== row.before) throw new Error('Cannot restore duplicate blocks');
     return row.created && !result ? null : result;
   }
   const obj = JSON.parse(current);
@@ -69,6 +85,7 @@ function revert(row, current) {
 }
 
 function replace(file, expected, text) {
+  if (fs.lstatSync(file,{throwIfNoEntry:false})?.isSymbolicLink()) throw new Error('Symbolic link target');
   if (hash(readIfExists(file)) !== expected) throw new Error('Target changed since planning');
   if (text === null) fs.unlinkSync(file);
   else {
@@ -120,7 +137,12 @@ export function transaction(home, configPath, items, restore = false) {
       else save({pending:false,rows});
       return done.length;
     } catch (error) {
-      for (const change of done.reverse()) replace(change.file,hash(change.content),change.current);
+      let conflict = false;
+      for (const change of done.reverse()) {
+        try { replace(change.file,hash(change.content),change.current); }
+        catch { conflict = true; }
+      }
+      if (conflict) throw new Error('Incomplete rollback. Recovery required.');
       if (!restore) {
         if (prior) save(previous);
         else fs.unlinkSync(journal);

@@ -164,6 +164,7 @@ export async function run(argv, io = {}) {
 
   const plan = targets.map(target => {
     try {
+      if (fs.lstatSync(target.path,{throwIfNoEntry:false})?.isSymbolicLink()) throw new Error('Symbolic link target');
       const current = readIfExists(target.path);
       const next = target.sync(current);
       const changed = next.changed && (current ?? '') !== next.content;

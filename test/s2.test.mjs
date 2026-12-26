@@ -76,3 +76,46 @@ test('restore only managed JSON entries',t => {
   assert.equal(runCli(['--recover'],{home,config}).status,0);
   assert.deepEqual(JSON.parse(readFile(file)),{custom:2,mcpServers:{kb:{command:'old'}}});
 });
+
+test('a rollback conflict preserves the external edit and still restores earlier files', async t => {
+  const {home,first,last,config} = setup(t);
+  const third = home+'/third.md';
+  const settings = JSON.parse(readFile(config));
+  settings.rules[0].targets.push(third);
+  writeFile(config,JSON.stringify(settings));
+  const rename = fs.renameSync;
+  t.mock.method(fs,'renameSync',(a,b) => {
+    if (b === third) {
+      writeFile(last,'other writer');
+      throw new Error('injected');
+    }
+    return rename(a,b);
+  });
+  assert.equal(await run(['--apply','--config',config],{home,stdout:()=>{},stderr:()=>{}}),1);
+  assert.equal(readFile(last),'other writer');
+  assert.equal(readFile(first),'manual\n');
+  assert.equal(runCli(['--apply'],{home,config}).status,1);
+});
+
+test('apply cannot replace a symbolic link with a regular file', t => {
+  const {home,first,last,config} = setup(t);
+  fs.symlinkSync(writeFile(home+'/original','linked'),last);
+  assert.equal(runCli(['--apply'],{home,config}).status,1);
+  assert.ok(fs.lstatSync(last).isSymbolicLink());
+  assert.equal(readFile(first),'manual\n');
+});
+
+test('recover restores distinct duplicate blocks at their original positions', t => {
+  const {home,first,config} = setup(t);
+  const block = text => '<!-- sync-harnesses:demo:start -->\n'+text+'\n<!-- sync-harnesses:demo:end -->';
+  const before = 'intro\n'+block('first')+'\nmiddle\n\n'+block('second')+'\nend';
+  writeFile(first,before);
+  assert.equal(runCli(['--apply'],{home,config}).status,0);
+  const applied = readFile(first);
+  writeFile(first,'edited\n'+applied);
+  assert.equal(runCli(['--recover'],{home,config}).status,1);
+  assert.equal(readFile(first),'edited\n'+applied);
+  writeFile(first,applied);
+  assert.equal(runCli(['--recover'],{home,config}).status,0);
+  assert.equal(readFile(first),before);
+});
