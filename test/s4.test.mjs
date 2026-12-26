@@ -14,3 +14,14 @@ test('switching roles preserves manual content in four isolated clients',t=>{
   assert.match(readFile(file),/^manual[\s\S]*read-only/);
   assert.doesNotMatch(readFile(file),/Implement/);
 });
+
+test('next mode plans by default and hooks require explicit selection',t=>{
+  const home=makeTmpDir(t);
+  generate('review',home+'/profile');
+  const options={home,config:home+'/profile/config.json',env:{SYNC_HARNESSES_NEXT:'1'}};
+  assert.equal(JSON.parse(runCli([],options).stdout).schema,'sync-plan/v1');
+  assert.throws(()=>readFile(home+'/.codex/AGENTS.md'));
+  assert.equal(runCli(['--hook=other','--apply'],options).status,2);
+  assert.equal(runCli(['--hook=verify','--apply'],options).status,0);
+  assert.equal(runCli(['--hook=verify','--no-hooks','--apply'],options).status,0);
+});

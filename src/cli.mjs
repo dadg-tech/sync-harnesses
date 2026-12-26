@@ -1,4 +1,4 @@
-import {generate} from './profiles.mjs';
+import {generate,verifyTargets} from './profiles.mjs';
 import fs from 'node:fs';
 import { transaction } from './recovery.mjs';
 import os from 'node:os';
@@ -96,12 +96,17 @@ export async function run(argv, io = {}) {
   const home = io.home ?? (env.HOME || os.homedir());
 
   let args;
+  const hook=argv.includes('--hook=verify') && !argv.includes('--no-hooks');
+  argv=argv.filter(arg=>arg!=='--hook=verify' && arg!=='--no-hooks');
   try {
     if (argv[0] === '--profile' && argv.length === 3) {
       stdout(JSON.stringify(generate(argv[1],path.resolve(cwd,argv[2])))+'\n');
       return 0;
     }
+    const implicit=!argv.some(arg=>['--plan','--apply','--recover','--check','--init','--help','-h'].includes(arg));
+    if(implicit && env.SYNC_HARNESSES_NEXT==='1') argv=['--plan',...argv];
     args = parseArgs(argv);
+    if(implicit && args.mode==='apply' && process.stderr.isTTY) stderr('The next major defaults to --plan. Use --apply in automation.\n');
   } catch (err) {
     stderr(`sync-harnesses: ${err.message}\n`);
     return 2;
@@ -190,6 +195,7 @@ export async function run(argv, io = {}) {
     const changes = plan.filter(item => item.status === 'changed');
     try {
       if (changes.length) transaction(home, configPath, changes);
+      if (hook) verifyTargets(targets);
     } catch {
       stderr('Apply failed. Check for concurrent changes and pending recovery.\n');
       return 1;

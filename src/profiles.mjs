@@ -20,3 +20,10 @@ export function generate(role,dir) {
   fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify(data.config,null,2),{flag:'wx'});
   return data;
 }
+
+export function verifyTargets(targets) {
+  for (const target of targets) {
+    if (!fs.lstatSync(target.path).isFile() || target.sync(fs.readFileSync(target.path,'utf8')).changed)
+      throw new Error('Post-apply verification failed');
+  }
+}
