@@ -270,3 +270,12 @@ If apply collapsed duplicate blocks, recovery needs the unchanged output to rest
 The latest recovery journal for each config path lives in `~/.local/state/sync-harnesses`.
 It has mode 0600 inside a directory with mode 0700 on POSIX.
 It can contain prior MCP credential values. Keep this directory private.
+
+## Role profiles
+
+Run sync-harnesses --profile review NEW_DIRECTORY or choose development.
+Inspect the generated config with --plan --config NEW_DIRECTORY/config.json.
+This creates instruction templates only. Check discovery paths in each installed client.
+Pass --apply explicitly in automation. SYNC_HARNESSES_NEXT=1 previews the next major default of plan.
+The built-in --hook=verify rereads targets after apply. --no-hooks disables it.
+No shell commands are accepted as hooks.
