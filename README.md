@@ -253,6 +253,19 @@ Exit 0 means the plan is valid, including when changes are pending.
 Exit 1 indicates a target error. Exit 2 indicates a configuration or usage error.
 
 The default apply mode checks all targets before writing. A planning error skips every write.
-A later I/O failure can still leave partial changes.
+A later I/O failure triggers rollback. Conflicting edits can interrupt rollback.
 Check mode hides MCP diffs and rule files with common credential markers.
 Use plan mode when arbitrary rule text must remain private.
+
+## Recover a sync
+
+Apply compares the target content against the plan before each write.
+On failure it reverses completed writes in reverse order. It stops on a conflicting edit.
+Run `sync-harnesses --recover --config config.json` to restore the previous managed entries.
+Use the same config path and home directory. A no-op apply leaves the recovery point intact.
+If a managed entry changed by hand, resolve the conflict before retrying.
+Unmanaged JSON values survive recovery, though formatting can change.
+
+The latest recovery journal for each config path lives in `~/.local/state/sync-harnesses`.
+It has mode 0600 inside a directory with mode 0700 on POSIX.
+It can contain prior MCP credential values. Keep this directory private.

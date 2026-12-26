@@ -1,19 +1,21 @@
 import fs from 'node:fs';
+import { transaction } from './recovery.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { unifiedDiff } from './diff.mjs';
 import { initConfig, loadConfig, resolveConfigPath } from './config.mjs';
-import { resolveUserPath, isDirectory, readIfExists, writeFileAtomic } from './util.mjs';
+import { resolveUserPath, isDirectory, readIfExists } from './util.mjs';
 import { buildTargets } from './targets.mjs';
 
 export const HELP_TEXT = `sync-harnesses — idempotently sync AI coding-agent rules and MCP server configs.
 
 Usage:
-  sync-harnesses [--plan | --check | --apply] [--config <path>] [--rules-dir <path>]
+  sync-harnesses [--recover | --plan | --check | --apply] [--config <path>] [--rules-dir <path>]
   sync-harnesses --init [--config <path>]
   sync-harnesses --help
 
 Modes:
+  --recover          Restore the last successful apply for this config
   --plan             Print JSON statuses without writing files or showing content.
   --check            Dry-run: print status and a unified diff for every target
                      that drifted; exit 1 when anything is out of sync.
@@ -53,7 +55,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') return { mode: 'help', config: null, rulesDir: null };
-    if (arg === '--plan' || arg === '--check' || arg === '--apply' || arg === '--init') {
+    if (arg === '--recover' || arg === '--plan' || arg === '--check' || arg === '--apply' || arg === '--init') {
       const next = arg.slice(2);
       if (mode && mode !== next) throw new Error(`Conflicting flags: --${mode} and --${next}`);
       mode = next;
@@ -131,6 +133,17 @@ export async function run(argv, io = {}) {
   const mode = args.mode;
   const configPath = resolveConfigPath({ configArg: args.config, env, cwd, home });
 
+  if (mode === 'recover') {
+    try {
+      const restored = transaction(home, configPath, [], true);
+      stdout(`Restored ${restored} target(s)\n`);
+      return 0;
+    } catch {
+      stderr('Recovery conflict or unavailable journal. Review managed targets.\n');
+      return 1;
+    }
+  }
+
   let targets;
   try {
     const config = loadConfig(configPath);
@@ -165,6 +178,16 @@ export async function run(argv, io = {}) {
     const rows = plan.map(({ target, status, error }) => ({ path: target.path, kind: target.kind, status, error }));
     stdout(JSON.stringify({ schema: 'sync-plan/v1', targets: rows }) + '\n');
     return failed ? 1 : 0;
+  }
+
+  if (mode === 'apply' && !failed) {
+    const changes = plan.filter(item => item.status === 'changed');
+    try {
+      if (changes.length) transaction(home, configPath, changes);
+    } catch {
+      stderr('Apply failed. Check for concurrent changes and pending recovery.\n');
+      return 1;
+    }
   }
 
   let outOfSync = 0;
@@ -203,16 +226,8 @@ export async function run(argv, io = {}) {
     } else if (changed && failed) {
       applyLog.push(`SKIPPED ${target.label}`);
     } else if (changed) {
-      try {
-        fs.mkdirSync(path.dirname(target.path), { recursive: true });
-        const isMcp = target.kind.startsWith('mcp-');
-        writeFileAtomic(target.path, next.content, isMcp ? { newFileMode: 0o600 } : {});
-        updated++;
-        applyLog.push(`UPDATED ${target.label}`);
-      } catch (err) {
-        errors++;
-        applyLog.push(`ERROR   ${target.label}: ${err.message}`);
-      }
+      updated++;
+      applyLog.push(`UPDATED ${target.label}`);
     } else {
       unchanged++;
       applyLog.push(`UNCHANGED ${target.label}`);
