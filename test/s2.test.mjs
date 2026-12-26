@@ -108,7 +108,7 @@ test('apply cannot replace a symbolic link with a regular file', t => {
 test('recover restores distinct duplicate blocks at their original positions', t => {
   const {home,first,config} = setup(t);
   const block = text => '<!-- sync-harnesses:demo:start -->\n'+text+'\n<!-- sync-harnesses:demo:end -->';
-  const before = 'intro\n'+block('first')+'\nmiddle\n\n'+block('second')+'\nend';
+  const before = 'intro\n'+block('first')+'\nmiddle\n\n'+block('second')+'\n'+block('third')+'\n'+block('fourth')+'\nend';
   writeFile(first,before);
   assert.equal(runCli(['--apply'],{home,config}).status,0);
   const applied = readFile(first);

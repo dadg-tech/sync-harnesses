@@ -23,13 +23,15 @@ function entry({target, current, next}) {
       const markers = {start,end};
       const prior = block(current ?? '',markers);
       if (prior) {
-        let offset = current.indexOf(start, current.indexOf(start) + prior.length);
+        let reduced = current;
+        let offset = reduced.indexOf(start, reduced.indexOf(start) + prior.length);
         while (offset >= 0) {
-          const extra = block(current.slice(offset), markers);
-          const from = offset >= 2 && current.slice(offset - 2,offset) === '\n\n' ? offset - 2 : offset;
+          const extra = block(reduced.slice(offset), markers);
+          const from = offset >= 2 && reduced.slice(offset - 2,offset) === '\n\n' ? offset - 2 : offset;
           row.duplicates ??= [];
-          row.duplicates.push({from, text:current.slice(from,offset + extra.length)});
-          offset = current.indexOf(start,offset + extra.length);
+          row.duplicates.push({from, text:reduced.slice(from,offset + extra.length)});
+          reduced = reduced.slice(0,from) + reduced.slice(offset + extra.length);
+          offset = reduced.indexOf(start,from);
         }
       }
       return {start,end, prior, expected:hash(block(next.content,markers))};
@@ -65,7 +67,7 @@ function revert(row, current) {
       }
       result = left + (item.prior ?? '') + right;
     }
-    for (const {from,text} of row.duplicates?.sort((a,b) => a.from - b.from) ?? []) {
+    for (const {from,text} of [...(row.duplicates ?? [])].reverse()) {
       result = result.slice(0,from) + text + result.slice(from);
     }
     if (hash(current) === row.after) result = result.replace(/\n*$/,row.trailing);
