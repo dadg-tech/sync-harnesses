@@ -9,11 +9,12 @@ import { buildTargets } from './targets.mjs';
 export const HELP_TEXT = `sync-harnesses — idempotently sync AI coding-agent rules and MCP server configs.
 
 Usage:
-  sync-harnesses [--check | --apply] [--config <path>] [--rules-dir <path>]
+  sync-harnesses [--plan | --check | --apply] [--config <path>] [--rules-dir <path>]
   sync-harnesses --init [--config <path>]
   sync-harnesses --help
 
 Modes:
+  --plan             Print JSON statuses without writing files or showing content.
   --check            Dry-run: print status and a unified diff for every target
                      that drifted; exit 1 when anything is out of sync.
   --apply            Write changes idempotently (default when no mode is given).
@@ -52,7 +53,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') return { mode: 'help', config: null, rulesDir: null };
-    if (arg === '--check' || arg === '--apply' || arg === '--init') {
+    if (arg === '--plan' || arg === '--check' || arg === '--apply' || arg === '--init') {
       const next = arg.slice(2);
       if (mode && mode !== next) throw new Error(`Conflicting flags: --${mode} and --${next}`);
       mode = next;
@@ -142,8 +143,28 @@ export async function run(argv, io = {}) {
       rulesDirArg != null ? resolveUserPath(rulesDirArg, { home, env, baseDir: cwd }) : null;
     targets = buildTargets(config, { home, env, rulesDirOverride }).filter((t) => !shouldSkipOptional(t));
   } catch (err) {
-    stderr(`sync-harnesses: ${err.message}\n`);
+    const message = mode === 'plan' ? 'Invalid configuration or rule source'
+      : err.message;
+    stderr(`sync-harnesses: ${message}\n`);
     return 2;
+  }
+
+  const plan = targets.map(target => {
+    try {
+      const current = readIfExists(target.path);
+      const next = target.sync(current);
+      const changed = next.changed && (current ?? '') !== next.content;
+      return { target, current, next, status: changed ? 'changed' : 'unchanged' };
+    } catch (err) {
+      const error = err.message.startsWith('Malformed markers') ? 'Malformed markers' : 'Cannot read or sync target';
+      return { target, status: 'error', error };
+    }
+  });
+  const failed = plan.some(item => item.error);
+  if (mode === 'plan') {
+    const rows = plan.map(({ target, status, error }) => ({ path: target.path, kind: target.kind, status, error }));
+    stdout(JSON.stringify({ schema: 'sync-plan/v1', targets: rows }) + '\n');
+    return failed ? 1 : 0;
   }
 
   let outOfSync = 0;
@@ -152,46 +173,35 @@ export async function run(argv, io = {}) {
   let errors = 0;
   const applyLog = [];
 
-  for (const target of targets) {
-    let current;
-    try {
-      current = readIfExists(target.path);
-    } catch (err) {
+  for (const { target, current, next, status, error } of plan) {
+    if (error) {
       errors++;
-      if (mode === 'check') {
-        stderr(`ERROR   ${target.label}: ${err.message}\n`);
-      } else {
-        applyLog.push(`ERROR   ${target.label}: ${err.message}`);
-      }
-      continue;
-    }
-
-    let next;
-    try {
-      next = target.sync(current);
-    } catch (err) {
-      errors++;
-      if (mode === 'check') {
-        stderr(`ERROR   ${target.label}: ${err.message}\n`);
-      } else {
-        applyLog.push(`ERROR   ${target.label}: ${err.message}`);
-      }
+      const message = `ERROR   ${target.label}: ${error}`;
+      if (mode === 'check') stderr(message + '\n');
+      else applyLog.push(message);
       continue;
     }
 
     const before = current ?? '';
-    const changed = next.changed && before !== next.content;
-
+    const changed = status === 'changed';
     if (mode === 'check') {
       if (changed) {
         outOfSync++;
         stdout(`CHANGED ${target.label}\n`);
         const oldLabel = current == null ? '/dev/null' : `${target.path} (current)`;
         const newLabel = `${target.path} (expected)`;
-        stdout(unifiedDiff(before, next.content, oldLabel, newLabel));
+        const diff = unifiedDiff(before, next.content, oldLabel, newLabel);
+        const sensitive = /token|secret|password|api[_-]?key|authorization|bearer |private key|sk-[\w-]+/i;
+        if (target.kind.startsWith('mcp-') || sensitive.test(before) || sensitive.test(next.content)) {
+          stdout(diff.split('\n').slice(0, 2).join('\n') + '\n@@ [redacted] @@\n');
+        } else {
+          stdout(diff);
+        }
       } else {
         stdout(`OK      ${target.label}\n`);
       }
+    } else if (changed && failed) {
+      applyLog.push(`SKIPPED ${target.label}`);
     } else if (changed) {
       try {
         fs.mkdirSync(path.dirname(target.path), { recursive: true });

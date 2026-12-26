@@ -244,3 +244,15 @@ Tests use Node's built-in test runner and temporary directories under `os.tmpdir
 **sync-harnesses** is free and open-source — use it freely across all your coding agents.
 
 If it keeps your setup sane and saves time, you can buy me a coffee via **[Tribute](https://web.tribute.tg/d/WNc)** ([open in Telegram](https://t.me/tribute/app?startapp=dWNc)) ☕
+
+## Preview a sync
+
+Run `sync-harnesses --plan --config config.json` to get a `sync-plan/v1` JSON report.
+Each target has a path, kind and status. The report omits file contents.
+Exit 0 means the plan is valid, including when changes are pending.
+Exit 1 indicates a target error. Exit 2 indicates a configuration or usage error.
+
+The default apply mode checks all targets before writing. A planning error skips every write.
+A later I/O failure can still leave partial changes.
+Check mode hides MCP diffs and rule files with common credential markers.
+Use plan mode when arbitrary rule text must remain private.
