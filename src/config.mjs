@@ -199,8 +199,8 @@ export function loadConfig(configPath) {
   let raw;
   try {
     raw = JSON.parse(text);
-  } catch (err) {
-    fail(`Invalid JSON in config ${configPath}: ${err.message}`);
+  } catch {
+    fail(`Invalid JSON in config ${configPath}`);
   }
   return validateConfig(raw, configPath);
 }

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { expandUserPath, resolveUserPath } from './util.mjs';
 import { loadRuleBlock, syncRuleBlocks } from './rules.mjs';
-import { syncOpencodeJson, syncMcpServersJson, syncCodexConfig } from './mcp.mjs';
+import { CODEX_MARKERS, syncOpencodeJson, syncMcpServersJson, syncCodexConfig } from './mcp.mjs';
 
 // Build the ordered list of sync targets from a validated config.
 export function buildTargets(config, { home, env = process.env, rulesDirOverride = null } = {}) {
@@ -44,6 +44,7 @@ export function buildTargets(config, { home, env = process.env, rulesDirOverride
     const blocks = group.defs;
     targets.push({
       kind: 'rules',
+      markers: blocks,
       label: group.path,
       path: group.path,
       optional: group.optional,
@@ -74,6 +75,8 @@ export function buildTargets(config, { home, env = process.env, rulesDirOverride
       }
       targets.push({
         kind: `mcp-${target.type}`,
+        markers: target.type === 'codex' ? [CODEX_MARKERS] : null,
+        names: servers.map(server => server.name),
         label: targetPath,
         path: targetPath,
         optional: target.optional,
